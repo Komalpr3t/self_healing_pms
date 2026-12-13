@@ -1,0 +1,257 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: self-healing-controller
+  namespace: self-healing-pms
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: self-healing-remediator
+  namespace: self-healing-pms
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: self-healing-remediator-binding
+  namespace: self-healing-pms
+subjects:
+  - kind: ServiceAccount
+    name: self-healing-controller
+    namespace: self-healing-pms
+roleRef:
+  kind: Role
+  name: self-healing-remediator
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: self-healing-controller
+  namespace: self-healing-pms
+  labels:
+    app: self-healing-controller
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: self-healing-controller
+  template:
+    metadata:
+      labels:
+        app: self-healing-controller
+    spec:
+      serviceAccountName: self-healing-controller
+      restartPolicy: Always
+      containers:
+        - name: self-healing-controller
+          image: self-healing-controller:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5000
+          env:
+            - name: PORT
+              value: "5000"
+            - name: K8S_NAMESPACE
+              valueFrom:
+                configMapKeyRef:
+                  name: pms-config
+                  key: K8S_NAMESPACE
+            - name: NOTIFICATION_SERVICE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: pms-config
+                  key: NOTIFICATION_SERVICE_URL
+            - name: INTERNAL_SERVICE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: pms-secrets
+                  key: INTERNAL_SERVICE_KEY
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 5000
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 5000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: self-healing-controller
+  namespace: self-healing-pms
+spec:
+  selector:
+    app: self-healing-controller
+  ports:
+    - port: 5000
+      targetPort: 5000
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: self-healing-pms
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+    rule_files:
+      - /etc/prometheus/alert-rules.yml
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets: ["alertmanager:9093"]
+    scrape_configs:
+      - job_name: auth-service
+        static_configs:
+          - targets: ["auth-service:4001"]
+            labels: { service: "auth-service" }
+      - job_name: project-service
+        static_configs:
+          - targets: ["project-service:4002"]
+            labels: { service: "project-service" }
+      - job_name: task-service
+        static_configs:
+          - targets: ["task-service:4003"]
+            labels: { service: "task-service" }
+      - job_name: activity-service
+        static_configs:
+          - targets: ["activity-service:4004"]
+            labels: { service: "activity-service" }
+      - job_name: notification-service
+        static_configs:
+          - targets: ["notification-service:4005"]
+            labels: { service: "notification-service" }
+      - job_name: self-healing-controller
+        static_configs:
+          - targets: ["self-healing-controller:5000"]
+            labels: { service: "self-healing-controller" }
+  alert-rules.yml: |
+    groups:
+      - name: self_healing_pms_alerts
+        rules:
+          - alert: ServiceDown
+            expr: up{job=~"auth-service|project-service|task-service|activity-service|notification-service"} == 0
+            for: 30s
+            labels:
+              severity: critical
+          - alert: DatabaseDisconnected
+            expr: service_db_up == 0
+            for: 30s
+            labels:
+              severity: critical
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: self-healing-pms
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: prometheus
+  template:
+    metadata:
+      labels:
+        app: prometheus
+    spec:
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v2.54.1
+          ports:
+            - containerPort: 9090
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: self-healing-pms
+spec:
+  selector:
+    app: prometheus
+  ports:
+    - port: 9090
+      targetPort: 9090
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager-config
+  namespace: self-healing-pms
+data:
+  alertmanager.yml: |
+    global:
+      resolve_timeout: 1m
+    route:
+      receiver: self-healing-webhook
+      group_by: ["alertname", "service"]
+      group_wait: 10s
+      group_interval: 30s
+      repeat_interval: 2m
+    receivers:
+      - name: self-healing-webhook
+        webhook_configs:
+          - url: http://self-healing-controller:5000/webhook
+            send_resolved: true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alertmanager
+  namespace: self-healing-pms
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: alertmanager
+  template:
+    metadata:
+      labels:
+        app: alertmanager
+    spec:
+      containers:
+        - name: alertmanager
+          image: prom/alertmanager:v0.27.0
+          ports:
+            - containerPort: 9093
+          volumeMounts:
+            - name: config
+              mountPath: /etc/alertmanager
+      volumes:
+        - name: config
+          configMap:
+            name: alertmanager-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager
+  namespace: self-healing-pms
+spec:
+  selector:
+    app: alertmanager
+  ports:
+    - port: 9093
+      targetPort: 9093

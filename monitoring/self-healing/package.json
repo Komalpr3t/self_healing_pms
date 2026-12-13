@@ -1,0 +1,11 @@
+{
+  "name": "self-healing-controller",
+  "version": "1.0.0",
+  "description": "Alertmanager webhook receiver and automated Kubernetes self-healing controller",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "license": "ISC"
+}

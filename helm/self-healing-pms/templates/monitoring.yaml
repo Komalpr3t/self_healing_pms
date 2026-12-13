@@ -1,0 +1,95 @@
+{{- if .Values.monitoring.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: self-healing-controller
+  labels:
+    {{- include "self-healing-pms.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: self-healing-remediator
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: self-healing-remediator-binding
+subjects:
+  - kind: ServiceAccount
+    name: self-healing-controller
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: Role
+  name: self-healing-remediator
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: self-healing-controller
+  labels:
+    app: self-healing-controller
+    {{- include "self-healing-pms.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: self-healing-controller
+  template:
+    metadata:
+      labels:
+        app: self-healing-controller
+    spec:
+      serviceAccountName: self-healing-controller
+      containers:
+        - name: self-healing-controller
+          image: {{ .Values.monitoring.controller.image }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - containerPort: {{ .Values.monitoring.controller.port }}
+          env:
+            - name: PORT
+              value: {{ .Values.monitoring.controller.port | quote }}
+            - name: K8S_NAMESPACE
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-config
+                  key: K8S_NAMESPACE
+            - name: NOTIFICATION_SERVICE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-config
+                  key: NOTIFICATION_SERVICE_URL
+            - name: INTERNAL_SERVICE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: INTERNAL_SERVICE_KEY
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: {{ .Values.monitoring.controller.port }}
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: {{ .Values.monitoring.controller.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: self-healing-controller
+spec:
+  selector:
+    app: self-healing-controller
+  ports:
+    - port: {{ .Values.monitoring.controller.port }}
+      targetPort: {{ .Values.monitoring.controller.port }}
+{{- end }}

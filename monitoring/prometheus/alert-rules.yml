@@ -1,0 +1,47 @@
+groups:
+  - name: self_healing_pms_alerts
+    rules:
+      - alert: ServiceDown
+        expr: up{job=~"auth-service|project-service|task-service|activity-service|notification-service"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Microservice {{ $labels.service }} is unreachable"
+          description: "Prometheus failed to scrape {{ $labels.service }} for 30 seconds."
+
+      - alert: DatabaseDisconnected
+        expr: service_db_up == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Database disconnected on {{ $labels.service }}"
+          description: "Service {{ $labels.service }} lost PostgreSQL connectivity."
+
+      - alert: HighErrorRate
+        expr: sum(rate(http_requests_total{status=~"5.."}[2m])) by (service) > 0.05
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High 5xx error rate on {{ $labels.service }}"
+          description: "{{ $labels.service }} is returning elevated HTTP 5xx errors."
+
+      - alert: HighMemoryUsage
+        expr: process_resident_memory_bytes > 268435456
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage on {{ $labels.service }}"
+          description: "{{ $labels.service }} RSS exceeds 256MB for 2 minutes."
+
+      - alert: HighResponseLatency
+        expr: (rate(http_request_duration_seconds_sum[2m]) / clamp_min(rate(http_request_duration_seconds_count[2m]), 1)) > 1.0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High request latency on {{ $labels.service }}"
+          description: "Average response latency on {{ $labels.service }} exceeded 1s."

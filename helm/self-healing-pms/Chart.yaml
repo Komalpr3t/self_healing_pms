@@ -1,0 +1,6 @@
+apiVersion: v2
+name: self-healing-pms
+description: Cloud-native Self-Healing Project Management System with microservices, observability, and auto-remediation
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

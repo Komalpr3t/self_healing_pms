@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
     Bell,
     Check,
@@ -9,404 +10,211 @@ import {
     ShieldCheck,
     Trash2
 } from "lucide-react";
+import { getUserNotifications, markNotificationAsRead, deleteNotification } from "../services/notificationService";
+import { getCurrentUser } from "../services/authService";
 
 function Notifications() {
-    const notifications = [
-        {
-            id: 1,
-            title: "Task assigned to you",
-            message:
-                'You have been assigned the task "Create Docker images for services".',
-            time: "12 minutes ago",
-            type: "task",
-            unread: true
-        },
-        {
-            id: 2,
-            title: "Task completed",
-            message:
-                'The task "Configure Kubernetes health probes" was completed.',
-            time: "38 minutes ago",
-            type: "success",
-            unread: true
-        },
-        {
-            id: 3,
-            title: "Project member added",
-            message:
-                "Rahul Sharma was added to the Self-Healing PMS project.",
-            time: "1 hour ago",
-            type: "user",
-            unread: true
-        },
-        {
-            id: 4,
-            title: "System recovery completed",
-            message:
-                "Task service recovered successfully after an unhealthy instance was replaced.",
-            time: "2 hours ago",
-            type: "system",
-            unread: false
-        },
-        {
-            id: 5,
-            title: "Task approaching deadline",
-            message:
-                '"Configure Prometheus monitoring" is due in 2 days.',
-            time: "4 hours ago",
-            type: "warning",
-            unread: false
-        },
-        {
-            id: 6,
-            title: "Project activity",
-            message:
-                "Infrastructure Automation received 3 new task updates.",
-            time: "Yesterday",
-            type: "activity",
-            unread: false
+    const [notifications, setNotifications] = useState([]);
+    const [filter, setFilter] = useState("all");
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
+
+    const reload = useCallback(async () => {
+        try {
+            setError("");
+            const user = getCurrentUser();
+            if (!user?.id) throw new Error("No authenticated user found.");
+            const data = await getUserNotifications(user.id);
+            const list = Array.isArray(data) ? data : data.notifications || [];
+            setNotifications([...list].sort((x, y) => new Date(y.created_at || 0) - new Date(x.created_at || 0)));
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setLoading(false);
         }
-    ];
+    }, []);
 
-    const getNotificationIcon = (type) => {
-        switch (type) {
-            case "task":
-                return <ClipboardCheck size={16} />;
+    useEffect(() => {
+        let active = true;
+        const user = getCurrentUser();
 
-            case "success":
-                return <CheckCircle size={16} />;
+        if (!user?.id) {
+            Promise.resolve().then(() => {
+                if (!active) return;
+                setError("No authenticated user found.");
+                setLoading(false);
+            });
+            return () => {
+                active = false;
+            };
+        }
 
-            case "user":
-                return <UserPlus size={16} />;
+        getUserNotifications(user.id)
+            .then((data) => {
+                if (!active) return;
+                const list = Array.isArray(data) ? data : data.notifications || [];
+                setNotifications([...list].sort((x, y) => new Date(y.created_at || 0) - new Date(x.created_at || 0)));
+            })
+            .catch((err) => {
+                if (active) setError(err.message);
+            })
+            .finally(() => {
+                if (active) setLoading(false);
+            });
 
-            case "system":
-                return <ShieldCheck size={16} />;
+        return () => {
+            active = false;
+        };
+    }, []);
 
-            case "warning":
-                return <CircleAlert size={16} />;
+    const unread = useMemo(() => notifications.filter((n) => !n.is_read).length, [notifications]);
+    const visibleNotifications = useMemo(
+        () => (filter === "unread" ? notifications.filter((n) => !n.is_read) : notifications),
+        [notifications, filter]
+    );
 
-            default:
-                return <Bell size={16} />;
+    const markRead = async (id) => {
+        try {
+            await markNotificationAsRead(id);
+            await reload();
+        } catch (err) {
+            setError(err.message);
         }
     };
 
-    const getNotificationColor = (type) => {
+    const remove = async (id) => {
+        try {
+            await deleteNotification(id);
+            await reload();
+        } catch (err) {
+            setError(err.message);
+        }
+    };
+
+    const markAll = async () => {
+        try {
+            await Promise.all(notifications.filter((x) => !x.is_read).map((n) => markNotificationAsRead(n.id)));
+            await reload();
+        } catch (err) {
+            setError(err.message);
+        }
+    };
+
+    const icon = (type) => {
         switch (type) {
-            case "success":
-            case "system":
-                return {
-                    background: "var(--success-soft)",
-                    color: "var(--success)"
-                };
-
-            case "warning":
-                return {
-                    background: "var(--warning-soft)",
-                    color: "var(--warning)"
-                };
-
-            case "user":
-                return {
-                    background: "#f4f0ff",
-                    color: "#6941c6"
-                };
-
-            default:
-                return {
-                    background: "var(--primary-soft)",
-                    color: "var(--primary)"
-                };
+            case "task": return <ClipboardCheck size={16} />;
+            case "success": return <CheckCircle size={16} />;
+            case "user": return <UserPlus size={16} />;
+            case "system": return <ShieldCheck size={16} />;
+            case "warning": return <CircleAlert size={16} />;
+            default: return <Bell size={16} />;
         }
     };
 
     return (
         <div>
-
-            {/* Header */}
-
             <div className="page-header">
-
                 <div>
                     <h1>Notifications</h1>
-
-                    <p>
-                        Stay up to date with tasks, projects and system events.
-                    </p>
+                    <p>Stay up to date with tasks, projects and system events.</p>
                 </div>
-
-                <button className="btn btn-secondary">
-                    <CheckCheck size={14} />
-                    Mark all as read
+                <button className="btn btn-secondary" onClick={markAll} disabled={!unread}>
+                    <CheckCheck size={14} /> Mark all as read
                 </button>
-
             </div>
 
+            {error && <div className="alert-banner alert-error">{error}</div>}
 
-            {/* Summary */}
-
-            <div
-                className="stats-grid"
-                style={{
-                    gridTemplateColumns: "repeat(3, 1fr)",
-                    marginBottom: "20px"
-                }}
-            >
-
+            <div className="stats-grid-3">
                 <div className="card stat-card">
-
-                    <div className="stat-label">
-                        Total Notifications
-                    </div>
-
-                    <div className="stat-value">
-                        18
-                    </div>
-
-                    <div className="stat-meta">
-                        Received recently
-                    </div>
-
+                    <div className="stat-label">Total Notifications</div>
+                    <div className="stat-value">{loading ? "—" : notifications.length}</div>
+                    <div className="stat-meta">From notification service</div>
                 </div>
-
-
                 <div className="card stat-card">
-
-                    <div className="stat-label">
-                        Unread
-                    </div>
-
-                    <div className="stat-value">
-                        3
-                    </div>
-
-                    <div className="stat-meta">
-                        Require your attention
-                    </div>
-
+                    <div className="stat-label">Unread</div>
+                    <div className="stat-value">{loading ? "—" : unread}</div>
+                    <div className="stat-meta">Require your attention</div>
                 </div>
-
-
                 <div className="card stat-card">
-
-                    <div className="stat-label">
-                        System Events
-                    </div>
-
-                    <div className="stat-value">
-                        4
-                    </div>
-
-                    <div className="stat-meta">
-                        Infrastructure notifications
-                    </div>
-
+                    <div className="stat-label">Read</div>
+                    <div className="stat-value">{loading ? "—" : notifications.length - unread}</div>
+                    <div className="stat-meta">Already reviewed</div>
                 </div>
-
             </div>
-
-
-            {/* Notification panel */}
 
             <div className="card">
-
-                <div
-                    style={{
-                        padding: "14px 18px",
-                        borderBottom: "1px solid var(--border)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between"
-                    }}
-                >
-
-                    <div
-                        style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "9px"
-                        }}
-                    >
-
-                        <Bell
-                            size={17}
-                            style={{
-                                color: "var(--text-secondary)"
-                            }}
-                        />
-
-                        <strong
-                            style={{
-                                fontSize: "12px"
-                            }}
+                <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                    <strong style={{ fontSize: 13 }}>Recent notifications</strong>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <button
+                            type="button"
+                            className={`btn btn-sm ${filter === "all" ? "btn-primary" : "btn-secondary"}`}
+                            onClick={() => setFilter("all")}
                         >
-                            Recent notifications
-                        </strong>
-
+                            All
+                        </button>
+                        <button
+                            type="button"
+                            className={`btn btn-sm ${filter === "unread" ? "btn-primary" : "btn-secondary"}`}
+                            onClick={() => setFilter("unread")}
+                        >
+                            Unread ({unread})
+                        </button>
                     </div>
-
-
-                    <span
-                        style={{
-                            fontSize: "10px",
-                            color: "var(--text-muted)"
-                        }}
-                    >
-                        3 unread
-                    </span>
-
                 </div>
 
-
-                {/* Notifications */}
-
-                <div>
-
-                    {notifications.map((notification) => {
-
-                        const iconStyle =
-                            getNotificationColor(notification.type);
-
-                        return (
+                {loading ? (
+                    <div style={{ padding: 20, fontSize: 12, color: "var(--text-muted)" }}>Loading notifications...</div>
+                ) : visibleNotifications.length === 0 ? (
+                    <div className="empty-state">
+                        <Bell size={26} />
+                        <h3>{filter === "unread" ? "No unread notifications" : "No notifications yet"}</h3>
+                        <p>{filter === "unread" ? "You're all caught up!" : "Task and system alerts will appear here."}</p>
+                    </div>
+                ) : (
+                    <div>
+                        {visibleNotifications.map((n, index) => (
                             <div
-                                key={notification.id}
+                                key={n.id}
                                 style={{
                                     display: "flex",
                                     alignItems: "flex-start",
-                                    gap: "14px",
-                                    padding: "17px 18px",
-                                    background: notification.unread
-                                        ? "#fcfdff"
-                                        : "white",
-                                    borderBottom:
-                                        "1px solid var(--border)"
+                                    gap: 14,
+                                    padding: "16px 18px",
+                                    background: !n.is_read ? "var(--primary-soft)" : "transparent",
+                                    borderBottom: index === visibleNotifications.length - 1 ? "none" : "1px solid var(--border)"
                                 }}
                             >
-
-                                {/* Icon */}
-
-                                <div
-                                    style={{
-                                        width: "34px",
-                                        height: "34px",
-                                        flexShrink: 0,
-                                        borderRadius: "50%",
-                                        display: "flex",
-                                        alignItems: "center",
-                                        justifyContent: "center",
-                                        background:
-                                            iconStyle.background,
-                                        color:
-                                            iconStyle.color
-                                    }}
-                                >
-                                    {getNotificationIcon(
-                                        notification.type
-                                    )}
+                                <div style={{ width: 34, height: 34, flexShrink: 0, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--surface)", color: "var(--primary)", border: "1px solid var(--border)" }}>
+                                    {icon(n.type)}
                                 </div>
-
-
-                                {/* Content */}
-
-                                <div
-                                    style={{
-                                        flex: 1,
-                                        minWidth: 0
-                                    }}
-                                >
-
-                                    <div
-                                        style={{
-                                            display: "flex",
-                                            alignItems: "center",
-                                            gap: "7px"
-                                        }}
-                                    >
-
-                                        <strong
-                                            style={{
-                                                fontSize: "12px"
-                                            }}
-                                        >
-                                            {notification.title}
-                                        </strong>
-
-                                        {notification.unread && (
-                                            <span
-                                                style={{
-                                                    width: "6px",
-                                                    height: "6px",
-                                                    borderRadius: "50%",
-                                                    background:
-                                                        "var(--primary)"
-                                                }}
-                                            />
-                                        )}
-
-                                    </div>
-
-
-                                    <p
-                                        style={{
-                                            margin: "5px 0 7px",
-                                            fontSize: "11px",
-                                            lineHeight: 1.5,
-                                            color:
-                                                "var(--text-secondary)"
-                                        }}
-                                    >
-                                        {notification.message}
+                                <div style={{ flex: 1 }}>
+                                    <strong style={{ fontSize: 12, display: "block" }}>
+                                        {n.type ? String(n.type).charAt(0).toUpperCase() + String(n.type).slice(1) : "Notification"}
+                                    </strong>
+                                    <p style={{ margin: "5px 0", fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                                        {n.message}
                                     </p>
-
-
-                                    <span
-                                        style={{
-                                            fontSize: "9px",
-                                            color:
-                                                "var(--text-muted)"
-                                        }}
-                                    >
-                                        {notification.time}
+                                    <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                                        {n.created_at ? new Date(n.created_at).toLocaleString() : ""}
                                     </span>
-
                                 </div>
-
-
-                                {/* Actions */}
-
-                                <div
-                                    style={{
-                                        display: "flex",
-                                        alignItems: "center",
-                                        gap: "4px"
-                                    }}
-                                >
-
-                                    {notification.unread && (
-                                        <button
-                                            className="icon-button"
-                                            title="Mark as read"
-                                        >
+                                <div style={{ display: "flex", gap: 5 }}>
+                                    {!n.is_read && (
+                                        <button type="button" className="icon-button" title="Mark as read" onClick={() => markRead(n.id)}>
                                             <Check size={15} />
                                         </button>
                                     )}
-
-                                    <button
-                                        className="icon-button"
-                                        title="Delete notification"
-                                    >
+                                    <button type="button" className="icon-button" title="Delete notification" onClick={() => remove(n.id)}>
                                         <Trash2 size={14} />
                                     </button>
-
                                 </div>
-
                             </div>
-                        );
-                    })}
-
-                </div>
-
+                        ))}
+                    </div>
+                )}
             </div>
-
         </div>
     );
 }

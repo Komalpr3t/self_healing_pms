@@ -1,0 +1,71 @@
+global:
+  imagePullPolicy: IfNotPresent
+
+postgres:
+  image: postgres:15-alpine
+  port: 5432
+  user: postgres
+  database: self_healing_pms
+  password: change_me_postgres_password
+  storage: 1Gi
+
+secrets:
+  jwtSecret: change_me_jwt_secret
+  internalServiceKey: change_me_internal_service_key
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+
+services:
+  auth:
+    name: auth-service
+    image: self-healing-auth:latest
+    port: 4001
+    replicas: 2
+  project:
+    name: project-service
+    image: self-healing-project:latest
+    port: 4002
+    replicas: 2
+  task:
+    name: task-service
+    image: self-healing-task:latest
+    port: 4003
+    replicas: 2
+  activity:
+    name: activity-service
+    image: self-healing-activity:latest
+    port: 4004
+    replicas: 2
+  notification:
+    name: notification-service
+    image: self-healing-notification:latest
+    port: 4005
+    replicas: 2
+
+frontend:
+  name: frontend
+  image: self-healing-frontend:latest
+  port: 80
+  replicas: 2
+  serviceType: LoadBalancer
+
+monitoring:
+  enabled: true
+  controller:
+    image: self-healing-controller:latest
+    port: 5000
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    port: 9090
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    port: 9093
+
+ingress:
+  enabled: true
+  className: nginx
+  host: ""

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+  labels:
+    {{- include "self-healing-pms.labels" . | nindent 4 }}
+data:
+  DB_HOST: {{ .Release.Name }}-postgres
+  DB_PORT: {{ .Values.postgres.port | quote }}
+  DB_NAME: {{ .Values.postgres.database | quote }}
+  DB_USER: {{ .Values.postgres.user | quote }}
+  ACTIVITY_SERVICE_URL: "http://activity-service:{{ .Values.services.activity.port }}"
+  NOTIFICATION_SERVICE_URL: "http://notification-service:{{ .Values.services.notification.port }}"
+  K8S_NAMESPACE: {{ .Release.Namespace | quote }}

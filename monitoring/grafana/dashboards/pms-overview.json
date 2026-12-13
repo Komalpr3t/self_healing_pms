@@ -1,0 +1,44 @@
+{
+  "title": "Self-Healing PMS Overview",
+  "uid": "self-healing-pms-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Service Availability (up)",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 0 },
+      "targets": [{ "expr": "up", "legendFormat": "{{job}}" }]
+    },
+    {
+      "id": 2,
+      "title": "Database Connectivity (service_db_up)",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 0 },
+      "targets": [{ "expr": "service_db_up", "legendFormat": "{{service}}" }]
+    },
+    {
+      "id": 3,
+      "title": "HTTP Request Rate by Service",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+      "targets": [{ "expr": "sum(rate(http_requests_total[1m])) by (service)", "legendFormat": "{{service}}" }]
+    },
+    {
+      "id": 4,
+      "title": "Memory RSS (MB) by Service",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+      "targets": [{ "expr": "process_resident_memory_bytes / 1024 / 1024", "legendFormat": "{{service}}" }]
+    },
+    {
+      "id": 5,
+      "title": "Self-Healing Remediations",
+      "type": "timeseries",
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 14 },
+      "targets": [{ "expr": "self_healing_remediations_total", "legendFormat": "{{service}} - {{action}} ({{outcome}})" }]
+    }
+  ]
+}

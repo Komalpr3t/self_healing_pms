@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: self-healing-pms
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - secret.yaml
+  - postgres.yaml
+  - auth-service.yaml
+  - project-service.yaml
+  - task-service.yaml
+  - activity-service.yaml
+  - notification-service.yaml
+  - frontend.yaml
+  - monitoring.yaml
+  - ingress.yaml

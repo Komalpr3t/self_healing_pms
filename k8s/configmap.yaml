@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pms-config
+  namespace: self-healing-pms
+data:
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: self_healing_pms
+  DB_USER: postgres
+  ACTIVITY_SERVICE_URL: http://activity-service:4004
+  NOTIFICATION_SERVICE_URL: http://notification-service:4005
+  K8S_NAMESPACE: self-healing-pms

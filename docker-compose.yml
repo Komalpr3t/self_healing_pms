@@ -1,97 +1,179 @@
 services:
-
   postgres:
-    image: postgres:15
+    image: postgres:15-alpine
     container_name: self-healing-postgres
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: self_healing_pms
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-self_healing_pms}
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-self_healing_pms}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
   auth-service:
-    image: self-healing-auth
+    build: ./services/auth-service
+    image: self-healing-auth:latest
     container_name: auth-service
     ports:
       - "4001:4001"
     environment:
       PORT: 4001
-      DB_USER: postgres
+      DB_USER: ${POSTGRES_USER:-postgres}
       DB_HOST: postgres
-      DB_NAME: self_healing_pms
-      DB_PASSWORD: postgres
+      DB_NAME: ${POSTGRES_DB:-self_healing_pms}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       DB_PORT: 5432
-      JWT_SECRET: self_healing_pms_super_secret_key
+      JWT_SECRET: ${JWT_SECRET:-self_healing_pms_super_secret_key}
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4001/health/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
 
   project-service:
-    image: self-healing-project
+    build: ./services/project-service
+    image: self-healing-project:latest
     container_name: project-service
     ports:
       - "4002:4002"
     environment:
       PORT: 4002
-      DB_USER: postgres
+      DB_USER: ${POSTGRES_USER:-postgres}
       DB_HOST: postgres
-      DB_NAME: self_healing_pms
-      DB_PASSWORD: postgres
+      DB_NAME: ${POSTGRES_DB:-self_healing_pms}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       DB_PORT: 5432
+      JWT_SECRET: ${JWT_SECRET:-self_healing_pms_super_secret_key}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:-self_healing_internal_service_key}
+      ACTIVITY_SERVICE_URL: http://activity-service:4004
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+      activity-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4002/health/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
 
   task-service:
-    image: self-healing-task
+    build: ./services/task-service
+    image: self-healing-task:latest
     container_name: task-service
     ports:
       - "4003:4003"
     environment:
       PORT: 4003
-      DB_USER: postgres
+      DB_USER: ${POSTGRES_USER:-postgres}
       DB_HOST: postgres
-      DB_NAME: self_healing_pms
-      DB_PASSWORD: postgres
+      DB_NAME: ${POSTGRES_DB:-self_healing_pms}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       DB_PORT: 5432
+      JWT_SECRET: ${JWT_SECRET:-self_healing_pms_super_secret_key}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:-self_healing_internal_service_key}
+      ACTIVITY_SERVICE_URL: http://activity-service:4004
+      NOTIFICATION_SERVICE_URL: http://notification-service:4005
     depends_on:
-      - postgres
-      - activity-service
-      - notification-service
+      postgres:
+        condition: service_healthy
+      activity-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4003/health/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
 
   activity-service:
-    image: self-healing-activity
+    build: ./services/activity-service
+    image: self-healing-activity:latest
     container_name: activity-service
     ports:
       - "4004:4004"
     environment:
       PORT: 4004
-      DB_USER: postgres
+      DB_USER: ${POSTGRES_USER:-postgres}
       DB_HOST: postgres
-      DB_NAME: self_healing_pms
-      DB_PASSWORD: postgres
+      DB_NAME: ${POSTGRES_DB:-self_healing_pms}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       DB_PORT: 5432
+      JWT_SECRET: ${JWT_SECRET:-self_healing_pms_super_secret_key}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:-self_healing_internal_service_key}
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4004/health/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
 
   notification-service:
-    image: self-healing-notification
+    build: ./services/notification-service
+    image: self-healing-notification:latest
     container_name: notification-service
     ports:
       - "4005:4005"
     environment:
       PORT: 4005
-      DB_USER: postgres
+      DB_USER: ${POSTGRES_USER:-postgres}
       DB_HOST: postgres
-      DB_NAME: self_healing_pms
-      DB_PASSWORD: postgres
+      DB_NAME: ${POSTGRES_DB:-self_healing_pms}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       DB_PORT: 5432
+      JWT_SECRET: ${JWT_SECRET:-self_healing_pms_super_secret_key}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:-self_healing_internal_service_key}
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4005/health/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  self-healing-controller:
+    build: ./monitoring/self-healing
+    image: self-healing-controller:latest
+    container_name: self-healing-controller
+    ports:
+      - "5000:5000"
+    environment:
+      PORT: 5000
+      NOTIFICATION_SERVICE_URL: http://notification-service:4005
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:-self_healing_internal_service_key}
+    depends_on:
+      notification-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
 
   frontend:
-    image: self-healing-frontend
+    build: ./frontendv
+    image: self-healing-frontend:latest
     container_name: self-healing-frontend
     ports:
       - "3001:80"
@@ -101,6 +183,51 @@ services:
       - task-service
       - activity-service
       - notification-service
+      - self-healing-controller
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: self-healing-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+    depends_on:
+      - auth-service
+      - project-service
+      - task-service
+      - activity-service
+      - notification-service
+      - self-healing-controller
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: self-healing-alertmanager
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    depends_on:
+      - self-healing-controller
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: self-healing-grafana
+    ports:
+      - "3002:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    restart: unless-stopped
 
 volumes:
   postgres_data:
